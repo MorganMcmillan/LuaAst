@@ -33,6 +33,7 @@ function Ast:parse(parser)
     local node = self:create()
     local schema = self.schema
     local starter = self.starter
+    node.line, node.col = parser:line(), parser.cols[parser.pos]
     if starter then parser:consume(starter) end
 
     for i = 1, #schema, 2 do

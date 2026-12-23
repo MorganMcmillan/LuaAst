@@ -16,14 +16,14 @@ function tokenCombinators.checkToken(expected)
         if expected == token then
             return expected
         end
-        error("Expected '" .. expected .. "', got '" .. token .. "'.")
+        parser:fail("Expected '" .. expected .. "', got '" .. token .. "'.")
     end
 end
 
 function tokenCombinators.eof(parser)
     local token, tt = parser:peek()
     if tt ~= "eof" then
-        error("Expected EOF, got '" .. token .. "'.")
+        parser:fail("Expected EOF, got '" .. token .. "'.")
     end
     return true
 end
@@ -135,6 +135,23 @@ function tokenCombinators.braceBlock(statement)
     return tokenCombinators.after("{", tokenCombinators.repeatedUntil(statement, tokenCombinators.token "}"))
 end
 
+--- Parses an indented block of `statement`s, one per line. Needs a lexer with `indent` on.
+--- @generic T
+--- @param statement Parsable<T>
+--- @return Parsable<T[]>
+function tokenCombinators.indentedBlock(statement)
+    --- @param parser Parser
+    return function(parser)
+        parser:consume("<indent>")
+        local list = {}
+        repeat
+            list[#list + 1] = parser:accept(statement)
+        until not parser:isNext("<newline>")
+        parser:consume("<dedent>")
+        return list
+    end
+end
+
 ---Repeatedly parses a parsable until it cannot anymore
 ---@generic T
 ---@param parsable Parsable<T>
@@ -142,13 +159,12 @@ end
 function tokenCombinators.repeatedly(parsable)
     --- @param parser Parser
     return function(parser)
-        local accept = parser.accept
         local list = {}
 
-        local ok, object = pcall(accept, parser, parsable)
+        local ok, object = parser:try(parsable)
         while ok do
             list[#list + 1] = object
-            ok, object = pcall(accept, parser, parsable)
+            ok, object = parser:try(parsable)
         end
         return list
     end
@@ -166,7 +182,11 @@ function tokenCombinators.repeatedUntil(parsable, untilParsable)
         local accept = parser.accept
         local list = {}
 
-        while not pcall(accept, parser, untilParsable) do
+        while true do
+            -- A failed check for the end is not an error worth reporting
+            local furthest = parser.furthest
+            if parser:try(untilParsable) then break end
+            parser.furthest = furthest
             list[#list + 1] = accept(parser, parsable)
         end
         return list
@@ -195,18 +215,15 @@ function tokenCombinators.either(parsables)
             return starterParser:parse(parser)
         end
 
-        parser:setBacktrackPoint()
         for i = 1, #withoutStarter do
-            local parsable = withoutStarter[i]
-            local ok, result = pcall(parser.accept, parser, parsable)
+            local ok, result = parser:try(withoutStarter[i])
             if ok then
                 return result
             end
-            parser:backtrack()
         end
         -- Maybe make this error more detailed?
         -- Include parsable names?
-        error("Failed to parse either option.")
+        parser:fail("Failed to parse either option.")
     end
 end
 
@@ -225,7 +242,7 @@ function tokenCombinators.eitherToken(tokens)
             parser:skip()
             return token
         end
-        error("Expected one of: " .. table.concat(tokens, ", "))
+        parser:fail("Expected one of: " .. table.concat(tokens, ", "))
     end
 end
 
@@ -238,16 +255,16 @@ function tokenCombinators.verify(parsible, verifier)
     --- @param parser Parser
     return function(parser)
         local object = parser:accept(parsible)
-        assert(verifier(object))
+        if not verifier(object) then parser:fail("Invalid value.") end
         return object
     end
 end
 
 function tokenCombinators.errContext(parsible, message)
     return function(parser)
-        local ok, result = pcall(parser.accept, parser, parsible)
+        local ok, result = parser:try(parsible)
         if not ok then
-            error(message)
+            parser:fail(message)
         end
         return result
     end

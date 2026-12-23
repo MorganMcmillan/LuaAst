@@ -8,6 +8,8 @@ local class = require("class")
 --- A precedence level can also be a mapping of tokens to parsers, in which case they will be treated as postfix operators, and the parser's `parse` method will be called with the expression that is a part of it.
 --- Precedences must be ordered from lowest precedence to highest. For example, `*` has higher precedence than `+`, so it should be defined below `+`.
 --- `literal` is the bottom-most precedence. It should be defined as an `either` of literal values and an identifier.
+--- `juxtapose`, if given, is tried before any operator as `juxtapose(parser, lhs)`. It returns a new node when the
+--- following tokens apply to `lhs` without an operator (e.g. a call without parentheses), or nil.
 
 --- Generates the binding power mappings for the given token precedences
 --- @param precedences Precedences
@@ -61,6 +63,7 @@ end
 --- @return Expression, PrefixExpression, BinaryExpression, PostfixExpression
 local function expression(precedences)
     local literal = precedences.literal
+    local juxtapose = precedences.juxtapose
 
     --- @class BinaryExpression: class, Ast
     --- @field left Expression
@@ -129,8 +132,11 @@ local function expression(precedences)
 
         while true do
             local op = parser:peek()
+            local juxtaposed = juxtapose and juxtapose(parser, lhs)
             local postfixBp = postfixBindingPower[op]
-            if postfixBp then
+            if juxtaposed then
+                lhs = juxtaposed
+            elseif postfixBp then
                 if postfixBp < minBindingPower then break end
 
                 local specialOperator = specialOperators[op]
@@ -140,7 +146,7 @@ local function expression(precedences)
                     lhs.operand = operand
                 else
                     parser:next()
-                    lhs = PostfixExpression:new(op, lhs)
+                    lhs = PostfixExpression:new(lhs, op)
                 end
             else
                 local binaryBp = binaryBindingPower[op]

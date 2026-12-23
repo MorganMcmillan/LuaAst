@@ -12,7 +12,7 @@ end
 function Identifier:parse(parser)
     local id, type = parser:peek()
     if type ~= "identifier" then
-        error("Expected identifier, got " .. type .. " '" .. id .. "'.")
+        parser:fail("Expected a name, got " .. parser.describe(id) .. ".")
     end
     parser:skip()
     return self:new(id)
@@ -36,7 +36,7 @@ end
 function Number:parse(parser)
     local number, type = parser:peek()
     if type ~= "number" then
-        error("Expected number, got " .. type .. ".")
+        parser:fail("Expected number, got " .. type .. ".")
     end
     parser:skip()
     if sub(number, 1, 2) == "0x" then
@@ -58,7 +58,7 @@ end
 function String:parse(parser)
     local string, type = parser:peek()
     if type ~= "string" then
-        error("Expected string, got " .. type .. ".")
+        parser:fail("Expected string, got " .. type .. ".")
     end
     parser:skip()
     return self:new(string)

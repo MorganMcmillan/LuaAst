@@ -8,19 +8,20 @@ local hexDigit = charSets.hexDigit
 local charCombinators = {}
 
 local defaultEscapeMappings = {
-    ["\\a"] = '\a',
-    ["\\b"] = '\b',
-    ["\\f"] = '\f',
-    ["\\r"] = '\r',
-    ["\\n"] = '\n',
-    ["\\\n"] = '\n',
-    ["\\t"] = '\t',
-    ["\\v"] = '\v',
-    ["\\'"] = '\'',
-    ["\\\""] = '\"',
+    a = '\a',
+    b = '\b',
+    f = '\f',
+    r = '\r',
+    n = '\n',
+    ["\n"] = '\n',
+    t = '\t',
+    v = '\v',
+    ["\\"] = '\\',
+    ["'"] = '\'',
+    ['"'] = '"',
     ---@param lexer Lexer
     ---@return string
-    ["\\x"] = function(lexer)
+    x = function(lexer)
         return char(tonumber(lexer:takeWhile(hexDigit), 16))
     end,
 }
@@ -45,6 +46,7 @@ function charCombinators.string(endChar, escapeMappings)
 
         lexer:skip() -- quote
         while lexer:peek() ~= endChar do
+            if lexer:peek() == "" then lexer:fail("Unterminated string.") end
             if lexer:peek() == '\\' then
                 lexer:skip()
                 -- Process escape sequence
@@ -53,14 +55,16 @@ function charCombinators.string(endChar, escapeMappings)
 
                 local T = type(escapeMapping)
                 if T == "string" then
+                    lexer:skip()
                     stringPieces[#stringPieces + 1] = escapeMapping
                 elseif T == "function" then
+                    lexer:skip()
                     stringPieces[#stringPieces + 1] = escapeMapping(lexer)
                 elseif digit[c] then
                     -- TODO: limit the characters taken to 3
                     stringPieces[#stringPieces + 1] = char(tonumber(lexer:takeWhile(digit)) --[[@as integer]])
                 else
-                    error("Unexpected escape character '" .. c .. "'.")
+                    lexer:fail("Unexpected escape character '" .. c .. "'.")
                 end
             end
             -- TODO:
@@ -68,6 +72,27 @@ function charCombinators.string(endChar, escapeMappings)
         end
         lexer:skip()
         return concat(stringPieces), "string"
+    end
+end
+
+--- Lexes a quoted literal but keeps it exactly as written, quotes and escapes included.
+--- Useful when the output language shares the input's escape syntax.
+--- @param quote char
+--- @return fun(lexer: Lexer): string, string
+function charCombinators.rawString(quote)
+    return function(lexer)
+        local start = lexer.pos
+        lexer:skip()
+        while lexer:peek() ~= quote do
+            local c = lexer:next()
+            if c == "\\" then c = lexer:next() end
+            if c == "" or c == "\n" then
+                lexer.pos = start
+                lexer:fail("Unterminated string.")
+            end
+        end
+        lexer:skip()
+        return lexer.input:sub(start, lexer.pos - 1), "string"
     end
 end
 

@@ -1,6 +1,8 @@
 local Ast = require("Ast")
 local cmb = require("tokenCombinators")
 local Deferred = require("Deferred")
+local identifier = require("literal").Identifier
+local LuaAst = require("LuaAst")
 
 --- @class Statement: Deferred, Ast
 local Statement = Deferred:create()
@@ -8,10 +10,10 @@ local Statement = Deferred:create()
 --- @class Expression: Deferred, Ast, ToC
 local Expression = Deferred:create()
 
-local Block = cmb.repeated(Statement)
+local Block = cmb.repeatedly(Statement)
 
 local Parameter = cmb.either {
-    cmb.identifier,
+    identifier,
     cmb.token "..."
 }
 
@@ -25,8 +27,8 @@ local Body = cmb.repeatedUntil(Statement, cmb.token "end")
 --- @field body Statement[]
 local FunctionDeclaration = Ast:extend("FunctionDeclaration")
 
+FunctionDeclaration.starter = "function"
 FunctionDeclaration.schema = {
-    starter = "function",
     "name",
     Expression,
     "parameters",
@@ -38,12 +40,12 @@ FunctionDeclaration.schema = {
 ---@class MethodDeclaration: Ast
 local MethodDeclaration = Ast:extend("MethodDeclaration")
 
+MethodDeclaration.starter = "function"
 MethodDeclaration.schema = {
-    starter = "function",
     "name",
     Expression,
     "methodName",
-    cmb.after(":", cmb.identifier),
+    cmb.after(":", identifier),
     "parameters",
     cmb.after("(", cmb.commaSeparated(Parameter, ")")),
     "body",
@@ -54,8 +56,8 @@ MethodDeclaration.schema = {
 --- @field body Body
 local DoStatement = Ast:extend("DoStatement")
 
+DoStatement.starter = "do"
 DoStatement.schema = {
-    starter = "do",
     "body",
     Body
 }
@@ -63,8 +65,8 @@ DoStatement.schema = {
 --- @class ElseIf: Ast
 local ElseIf = Ast:extend("ElseIf")
 
+ElseIf.starter = "elseif"
 ElseIf.schema = {
-    starter = "elseif",
     "condition",
     Expression,
     "body",
@@ -74,12 +76,12 @@ ElseIf.schema = {
 --- @class IfStatement: Ast
 local IfStatement = Ast:extend("IfStatement")
 
+IfStatement.starter = "if"
 IfStatement.schema = {
-    starter = "if",
     "condition",
     Expression,
     "body",
-    cmb.after("then", cmb.repeated(Statement))
+    cmb.after("then", cmb.repeatedly(Statement)),
     "elseifs",
     cmb.repeatedUntil(ElseIf, cmb.either {
         cmb.token "end",
@@ -94,8 +96,8 @@ IfStatement.schema = {
 --- @field body Body
 local WhileStatement = Ast:extend("WhileStatement")
 
+WhileStatement.starter = "while"
 WhileStatement.schema = {
-    starter = "while",
     "condition",
     Expression,
     "body",
@@ -107,8 +109,8 @@ WhileStatement.schema = {
 --- @field condition Expression
 local RepeatUntilStatement = Ast:extend("RepeatUntilStatement")
 
+RepeatUntilStatement.starter = "repeat"
 RepeatUntilStatement.schema = {
-    starter = "repeat",
     "body",
     Block,
     "condition",
@@ -123,10 +125,10 @@ RepeatUntilStatement.schema = {
 --- @field body Body
 local NumericFor = Ast:extend("NumericFor")
 
+NumericFor.starter = "for"
 NumericFor.schema = {
-    starter = "for",
     "variable",
-    cmb.identifier,
+    identifier,
     "first",
     cmb.after("=", cmb.number),
     "last",
@@ -143,10 +145,10 @@ NumericFor.schema = {
 --- @field body Body
 local GenericFor = Ast:extend("GenericFor")
 
+GenericFor.starter = "for"
 GenericFor.schema = {
-    starter = "for",
     "variables",
-    cmb.commaSeparated(cmb.identifier, "in"),
+    cmb.commaSeparated(identifier, "in"),
     "expressions",
     cmb.commaSeparated(Expression, "do"),
     "body",
@@ -158,8 +160,8 @@ GenericFor.schema = {
 --- @class FunctionDefinition: Ast
 local FunctionDefinition = Ast:extend("FunctionDefinition")
 
+FunctionDefinition.starter = "function"
 FunctionDefinition.schema = {
-    starter = "function",
     "parameters",
     cmb.after("(", cmb.commaSeparated(Parameter, ")")),
     "body",
@@ -172,7 +174,7 @@ local TableAssignment = Ast:extend("TableAssignment")
 TableAssignment.schema = {
     "name", cmb.either {
     cmb.surrounded("[", Expression, "]"),
-    cmb.identifier
+    identifier
 },
     "value", cmb.after("=", Expression)
 }
@@ -186,27 +188,67 @@ local TableField = cmb.either {
 --- @field fields table
 local TableConstructor = Ast:extend("TableConstructor")
 
+TableConstructor.starter = "{"
 TableConstructor.schema = {
-    starter = "{",
     "fields",
     cmb.commaSeparated(TableField, "}", true)
 }
 
 local expression = require("expression")
+
 local ExpressionBase = expression {
-    literal = todo
+    literal = cmb.either {
+        require("literal").Number,
+        identifier,
+        FunctionDefinition,
+        TableConstructor,
+    },
+    { { "or" }, "binary", "left" },
+    { { "and" }, "binary", "left" },
+    { { "==", "~=", "<", ">" }, "binary", "left" },
+    { { "+", "-" }, "binary", "left" },
+    { { "*", "/" }, "binary", "left" },
 }
 
-function ExpressionBase:parse(parser)
-    -- Parse with precedence
+local function isAssignable(node)
+    return node.__name == "Identifier"
 end
 
-local VarList = cmb.commaSeparated(cmb.identifier)
-
-local function isAssignable(expression)
-    -- TODO:
-end
-
-local AssignList = cmb.commaSeparated(cmb.verify(Expression, isAssignable))
+local Assignment = Ast:extend("Assignment")
+Assignment.schema = {
+    "targets",
+    cmb.commaSeparated(cmb.verify(Expression, isAssignable)),
+    "values",
+    cmb.after("=", cmb.commaSeparated(Expression)),
+}
 
 Expression:define(ExpressionBase)
+Statement:define(cmb.either {
+    FunctionDeclaration, DoStatement, IfStatement, WhileStatement, RepeatUntilStatement, Assignment,
+})
+
+local tokens = {
+    "+", "-", "*", "/", "==", "~=", "<", ">", "=", "(", ")", "{", "}", "[", "]", ",", ":", ".", "...",
+    "and", "or", "function", "end", "do", "if", "then", "else", "elseif", "while", "repeat", "until",
+}
+
+local function parse(input)
+    return LuaAst.parse(input, tokens, cmb.repeatedUntil(Statement, cmb.eof))
+end
+
+local program = parse([[
+function add(a, b)
+    total = a + b
+end
+while total < 10 do
+    total = total + 1
+end
+repeat
+    x, y = 1, {2, 3}
+until x == y
+]])
+assert(#program == 3)
+assert(program[1].__name == "FunctionDeclaration" and #program[1].parameters == 2)
+assert(program[2].__name == "WhileStatement" and program[2].condition.operator == "<")
+assert(#program[3].body == 1 and #program[3].body[1].targets == 2)
+assert(not pcall(parse, "1 = 2"))

@@ -300,8 +300,8 @@ function Lexer:lexToken()
         return self:takeNumber(), "number"
     end
 
-    self:fail("Unexpected character " .. string.format("%q", c) .. ".")
     --- @diagnostic disable-next-line: missing-return
+    self:fail("Unexpected character " .. string.format("%q", c) .. ".")
 end
 
 return Lexer

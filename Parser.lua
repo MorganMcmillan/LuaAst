@@ -1,3 +1,5 @@
+local ParseError = require("ParseError")
+
 --- @class Parser: class
 --- @field tokens string[] the input tokens, parsed from source code
 --- @field tokenTypes TokenType[] the types of each token, parralel with the `tokens` array
@@ -6,7 +8,6 @@
 --- @field cols integer[] the column of each token
 --- @field spaced boolean[] whether each token has whitespace before it
 --- @field furthest table? the ParseError that got furthest into the input
-local ParseError = require("ParseError")
 local Parser = require("class"):extend("Parser")
 
 local descriptions = {
@@ -19,7 +20,7 @@ local descriptions = {
 --- @param token string
 --- @return string
 function Parser.describe(token)
-    return descriptions[token] or "'" .. token .. "'"
+    return descriptions[token] or ("'" .. token .. "'")
 end
 
 function Parser:init(tokens, tokenTypes, lines, cols, spaced)
